@@ -1,0 +1,187 @@
+# AI TrafficCam .gitignore
+
+# ============================================
+# SECURITY - NEVER COMMIT THESE!
+# ============================================
+.env
+.env.local
+.env.production
+.env.development
+.env.test
+.env.test.local
+.env.*.local
+*.env
+*.pem
+*.key
+*.cert
+
+# Keep example files
+!.env.example
+
+# ============================================
+# DEPENDENCIES
+# ============================================
+node_modules/
+.venv/
+.pnpm-store/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# ============================================
+# PYTHON
+# ============================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+.eggs/
+*.egg-info/
+*.egg
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ============================================
+# BUILD OUTPUTS
+# ============================================
+dist/
+build/
+.next/
+out/
+*.js.map
+.cache/
+.parcel-cache/
+
+# ============================================
+# IDE / EDITOR
+# ============================================
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+.history/
+*.sublime-workspace
+*.sublime-project
+
+# ============================================
+# OS
+# ============================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
+
+# ============================================
+# LOGS
+# ============================================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+pnpm-debug.log*
+
+# ============================================
+# TEST COVERAGE
+# ============================================
+coverage/
+.nyc_output/
+.coverage
+htmlcov/
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# ============================================
+# UPLOADS & TEMP FILES
+# ============================================
+# Local development uploads - DO NOT commit user data
+uploads/
+evidence/
+temp/
+data/evidence/
+data/real_videos/
+*.tmp
+*.bak
+*.cache
+
+# Keep directory structure
+!uploads/.gitkeep
+!evidence/.gitkeep
+!temp/.gitkeep
+
+# ============================================
+# AI MODELS
+# ============================================
+# Large model files - download on demand
+*.pt
+*.pth
+*.onnx
+*.weights
+*.h5
+*.pb
+models/**/*.pt
+models/**/*.pth
+
+# Keep model directory structure and config
+!models/.gitkeep
+!models/README.md
+
+# EasyOCR models - auto-downloaded
+models/easyocr/
+
+# ============================================
+# DATABASE
+# ============================================
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+
+# ============================================
+# MISC
+# ============================================
+.turbo/
+.vercel/
+.netlify/
+.output/
+.nuxt/
+.serverless/
+.fusebox/
+.dynamodb/
+.tern-port
+
+# ============================================
+# DEPLOYMENT SECRETS (if using local .env files)
+# ============================================
+render.yaml.secrets
+docker-compose.override.yml
+secrets/
+
+# ============================================
+# BACKUP FILES
+# ============================================
+*.backup
+*.old
+*.orig
+*~
+
+# ============================================
+# PRODUCTION BUILD ARTIFACTS
+# ============================================
+# Keep these in repo for deployment platforms
+# !dist/
+# !build/

@@ -1,0 +1,1410 @@
+/' 
+AI TrafficCam - AI-Based Traffic Violation Detection System
+PlantUML Diagrams for University Black Book Submission
+'/
+
+/' ============================================
+   1. SYSTEM ARCHITECTURE DIAGRAM
+   ============================================ '/
+
+@startuml System_Architecture
+title System Architecture Diagram - AI TrafficCam
+
+skinparam componentStyle rectangle
+skinparam arrowColor #2C3E50
+skinparam backgroundColor #FFFFFF
+
+actor User
+actor Admin
+
+rectangle "Client Layer" {
+    component [Web Browser] as Browser
+}
+
+rectangle "Presentation Layer" {
+    component [React Frontend\nPort: 5173] as Frontend
+}
+
+rectangle "Application Layer" {
+    component [Backend API\nNode.js/Express\nPort: 5001] as BackendAPI
+    component [Authentication\nService] as AuthService
+    component [Video Upload\nService] as VideoService
+}
+
+rectangle "AI Processing Layer" {
+    component [AI Engine\nFastAPI/Python\nPort: 8000] as AIEngine
+    component [YOLOv8\nObject Detection] as YOLO
+    component [EasyOCR\nPlate Recognition] as OCR
+    component [Violation\nDetection Logic] as ViolationLogic
+}
+
+rectangle "Data Layer" {
+    database [PostgreSQL\nDatabase] as Database
+    storage [Cloud Storage\n(Cloudinary)] as CloudStorage
+    database [Redis\nCache & Queue] as Redis
+}
+
+rectangle "Admin Panel" {
+    component [System\nConfiguration] as AdminConfig
+    component [User\nManagement] as UserMgmt
+    component [Analytics\nDashboard] as Analytics
+}
+
+User --> Browser
+Admin --> Browser
+Browser --> Frontend : HTTPS
+
+Frontend --> BackendAPI : REST API\nJSON
+
+BackendAPI --> AuthService
+BackendAPI --> VideoService
+BackendAPI --> Database : SQL Queries
+BackendAPI --> Redis : Job Queue
+
+BackendAPI --> AIEngine : HTTP POST\nVideo Processing
+
+AIEngine --> YOLO : Detect Objects
+AIEngine --> OCR : Extract Plate
+AIEngine --> ViolationLogic : Classify Violation
+
+ViolationLogic --> Database : Save Results
+VideoService --> CloudStorage : Upload Evidence
+
+BackendAPI --> AdminConfig
+BackendAPI --> UserMgmt
+BackendAPI --> Analytics
+
+Database --> Analytics : Fetch Data
+
+@enduml
+
+/' ============================================
+   2. DEPLOYMENT ARCHITECTURE DIAGRAM
+   ============================================ '/
+
+@startuml Deployment_Architecture
+title Deployment Architecture Diagram - AI TrafficCam
+
+skinparam nodeBackgroundColor #F8F9FA
+skinparam nodeBorderColor #2C3E50
+skinparam arrowColor #16A085
+
+node "Client Browser" as Client {
+    [Web Application\nReact SPA]
+}
+
+node "Nginx Web Server" as Nginx {
+    [Reverse Proxy]
+    [Load Balancer]
+    [SSL/TLS Handler]
+}
+
+node "Backend Server" as Backend {
+    node "Node.js Runtime" {
+        [Express API Server\nPort: 5001]
+        [JWT Auth Middleware]
+        [Multer File Handler]
+        [BullMQ Worker]
+    }
+}
+
+node "AI Processing Server" as AIServer {
+    node "Python Runtime" {
+        [FastAPI Server\nPort: 8000]
+        [YOLOv8 Model]
+        [EasyOCR Engine]
+        [OpenCV Processor]
+    }
+}
+
+database "PostgreSQL Database" as DB {
+    [User Data]
+    [Violation Records]
+    [Payment Records]
+    [Audit Logs]
+}
+
+database "Redis Server" as RedisCache {
+    [Session Store]
+    [Job Queue]
+    [Cache Layer]
+}
+
+cloud "Cloud Storage" as Cloud {
+    [Cloudinary CDN]
+    [Video Files]
+    [Evidence Images]
+}
+
+node "Docker Container Platform" as Docker {
+    [Frontend Container]
+    [Backend Container]
+    [AI Service Container]
+    [Database Container]
+}
+
+Client -down-> Nginx : HTTPS\nPort 443
+Nginx -down-> Backend : HTTP\nPort 5001
+Nginx -down-> AIServer : HTTP\nPort 8000
+
+Backend -right-> DB : TCP\nPort 5432
+Backend -down-> RedisCache : TCP\nPort 6379
+Backend -up-> Cloud : HTTPS\nREST API
+
+AIServer -right-> DB : TCP\nPort 5432
+AIServer -up-> Cloud : HTTPS\nUpload
+
+Docker .down.> Backend : hosts
+Docker .down.> AIServer : hosts
+Docker .down.> DB : hosts
+
+@enduml
+
+/' ============================================
+   3. ENTITY RELATIONSHIP DIAGRAM
+   ============================================ '/
+
+@startuml ER_Diagram
+title Entity Relationship Diagram - AI TrafficCam
+
+skinparam linetype ortho
+skinparam arrowColor #34495E
+
+entity "Users" as users {
+    * user_id : UUID <<PK>>
+    --
+    * email : VARCHAR(255)
+    * password_hash : VARCHAR(255)
+    * first_name : VARCHAR(100)
+    * last_name : VARCHAR(100)
+    * phone : VARCHAR(20)
+    * role : ENUM(citizen, police, admin)
+    license_number : VARCHAR(50)
+    is_active : BOOLEAN
+    is_email_verified : BOOLEAN
+    created_at : TIMESTAMP
+    updated_at : TIMESTAMP
+}
+
+entity "Vehicles" as vehicles {
+    * vehicle_id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK>>
+    * registration_number : VARCHAR(20)
+    * vehicle_type : ENUM
+    make : VARCHAR(100)
+    model : VARCHAR(100)
+    year : INTEGER
+    color : VARCHAR(50)
+    is_active : BOOLEAN
+    created_at : TIMESTAMP
+}
+
+entity "Traffic_Videos" as videos {
+    * video_id : UUID <<PK>>
+    --
+    * uploaded_by : UUID <<FK>>
+    * file_name : VARCHAR(255)
+    * file_path : VARCHAR(500)
+    * file_size : BIGINT
+    location : VARCHAR(255)
+    latitude : DECIMAL(10,8)
+    longitude : DECIMAL(11,8)
+    processing_status : ENUM
+    violations_detected : INTEGER
+    created_at : TIMESTAMP
+}
+
+entity "Violations" as violations {
+    * violation_id : UUID <<PK>>
+    --
+    * video_id : UUID <<FK>>
+    vehicle_id : UUID <<FK>>
+    detected_vehicle_number : VARCHAR(20)
+    * violation_type : ENUM
+    violation_code : VARCHAR(20)
+    * fine_amount : DECIMAL(10,2)
+    location : VARCHAR(255)
+    * violation_time : TIMESTAMP
+    ai_confidence_score : DECIMAL(3,2)
+    * status : ENUM
+    reviewed_by : UUID <<FK>>
+    reviewed_at : TIMESTAMP
+    review_notes : TEXT
+    created_at : TIMESTAMP
+}
+
+entity "Evidence" as evidence {
+    * evidence_id : UUID <<PK>>
+    --
+    * violation_id : UUID <<FK>>
+    evidence_type : ENUM(image, video)
+    file_path : VARCHAR(500)
+    cloudinary_url : VARCHAR(500)
+    frame_number : INTEGER
+    created_at : TIMESTAMP
+}
+
+entity "Payments" as payments {
+    * payment_id : UUID <<PK>>
+    --
+    * violation_id : UUID <<FK>>
+    * paid_by : UUID <<FK>>
+    * amount : DECIMAL(10,2)
+    * total_amount : DECIMAL(10,2)
+    payment_method : ENUM
+    transaction_id : VARCHAR(100)
+    gateway_transaction_id : VARCHAR(100)
+    * status : ENUM
+    paid_at : TIMESTAMP
+    receipt_number : VARCHAR(50)
+    created_at : TIMESTAMP
+}
+
+entity "Disputes" as disputes {
+    * dispute_id : UUID <<PK>>
+    --
+    * violation_id : UUID <<FK>>
+    * filed_by : UUID <<FK>>
+    dispute_reason : VARCHAR(100)
+    description : TEXT
+    * status : ENUM
+    resolution : TEXT
+    resolved_by : UUID <<FK>>
+    resolved_at : TIMESTAMP
+    created_at : TIMESTAMP
+}
+
+entity "Violation_Rules" as rules {
+    * rule_id : UUID <<PK>>
+    --
+    * violation_type : VARCHAR(50)
+    * violation_code : VARCHAR(20)
+    * name : VARCHAR(255)
+    description : TEXT
+    * base_fine_amount : DECIMAL(10,2)
+    max_fine_amount : DECIMAL(10,2)
+    points_deduction : INTEGER
+    is_active : BOOLEAN
+}
+
+entity "Audit_Logs" as audit {
+    * log_id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    action : VARCHAR(100)
+    resource_type : VARCHAR(50)
+    resource_id : UUID
+    ip_address : VARCHAR(45)
+    user_agent : TEXT
+    created_at : TIMESTAMP
+}
+
+users ||--o{ vehicles : "owns"
+users ||--o{ videos : "uploads"
+users ||--o{ violations : "reviews"
+users ||--o{ payments : "pays"
+users ||--o{ disputes : "files"
+users ||--o{ audit : "performs"
+
+vehicles ||--o{ violations : "receives"
+
+videos ||--o{ violations : "contains"
+
+violations ||--o{ evidence : "has"
+violations ||--o| payments : "has"
+violations ||--o{ disputes : "has"
+
+rules ||--o{ violations : "defines"
+
+@enduml
+
+/' ============================================
+   4. DATA FLOW DIAGRAM - LEVEL 0
+   ============================================ '/
+
+@startuml DFD_Level_0
+title Data Flow Diagram Level 0 - AI TrafficCam System
+
+skinparam actorBackgroundColor #E8F4F8
+skinparam processBackgroundColor #D5E8D4
+skinparam datastoreBackgroundColor #FFE6CC
+
+actor "User\n(Citizen)" as User
+actor "Traffic\nOfficer" as Officer
+actor "System\nAdministrator" as Admin
+
+rectangle "AI TrafficCam\nSystem" as System #D5E8D4
+
+database "Database" as DB
+
+User --> System : Login Credentials
+User --> System : Vehicle Registration
+User --> System : Dispute Request
+User --> System : Payment Details
+
+System --> User : Violation Details
+System --> User : Payment Receipt
+System --> User : Dispute Status
+
+Officer --> System : Traffic Video Upload
+Officer --> System : Violation Review
+Officer --> System : Approval/Rejection
+
+System --> Officer : AI Detection Results
+System --> Officer : Violation Statistics
+
+Admin --> System : System Configuration
+Admin --> System : User Management
+Admin --> System : Reports Request
+
+System --> Admin : Analytics Data
+System --> Admin : Audit Logs
+System --> Admin : System Status
+
+System <--> DB : Read/Write\nUser Data
+System <--> DB : Read/Write\nViolation Data
+System <--> DB : Read/Write\nPayment Data
+
+@enduml
+
+/' ============================================
+   5. DATA FLOW DIAGRAM - LEVEL 1
+   ============================================ '/
+
+@startuml DFD_Level_1
+title Data Flow Diagram Level 1 - AI TrafficCam System
+
+skinparam actorBackgroundColor #E8F4F8
+skinparam processBackgroundColor #D5E8D4
+skinparam datastoreBackgroundColor #FFE6CC
+
+actor "User" as User
+actor "Traffic Officer" as Officer
+actor "Admin" as Admin
+
+rectangle "1.0\nUser Authentication\nModule" as Auth #D5E8D4
+rectangle "2.0\nViolation Detection\nModule" as Detection #D5E8D4
+rectangle "3.0\nFine Management\nModule" as Fine #D5E8D4
+rectangle "4.0\nReport Generation\nModule" as Report #D5E8D4
+rectangle "5.0\nDispute Management\nModule" as Dispute #D5E8D4
+
+database "D1\nUser Database" as UserDB
+database "D2\nViolation Database" as ViolationDB
+database "D3\nPayment Database" as PaymentDB
+database "D4\nAudit Database" as AuditDB
+
+User --> Auth : Login Request
+Auth --> User : JWT Token
+Auth <--> UserDB : Verify Credentials
+
+User --> Detection : View Violations
+Officer --> Detection : Upload Video\nReview Results
+Detection --> User : Violation List
+Detection --> Officer : Detection Results
+Detection <--> ViolationDB : Store/Retrieve\nViolations
+
+User --> Fine : Payment Request
+Fine --> User : Payment Confirmation
+Fine <--> PaymentDB : Process Payment
+Fine <--> ViolationDB : Update Status
+
+User --> Dispute : File Dispute
+Officer --> Dispute : Review Dispute
+Dispute --> User : Dispute Status
+Dispute <--> ViolationDB : Update Dispute
+
+Admin --> Report : Request Reports
+Report --> Admin : Analytics Data
+Report <--> UserDB : User Statistics
+Report <--> ViolationDB : Violation Statistics
+Report <--> PaymentDB : Payment Statistics
+
+Auth --> AuditDB : Log Actions
+Detection --> AuditDB : Log Activities
+Fine --> AuditDB : Log Transactions
+Dispute --> AuditDB : Log Disputes
+
+@enduml
+
+/' ============================================
+   6. DATA FLOW DIAGRAM - LEVEL 2
+   ============================================ '/
+
+@startuml DFD_Level_2
+title Data Flow Diagram Level 2 - Violation Detection Module
+
+skinparam actorBackgroundColor #E8F4F8
+skinparam processBackgroundColor #D5E8D4
+skinparam datastoreBackgroundColor #FFE6CC
+
+actor "Traffic Officer" as Officer
+
+rectangle "2.1\nVideo Upload\nProcessor" as Upload #D5E8D4
+rectangle "2.2\nFrame Extraction\nModule" as Frame #D5E8D4
+rectangle "2.3\nAI Object\nDetection" as YOLO #D5E8D4
+rectangle "2.4\nLicense Plate\nRecognition" as OCR #D5E8D4
+rectangle "2.5\nViolation\nClassification" as Classify #D5E8D4
+rectangle "2.6\nEvidence\nGeneration" as Evidence #D5E8D4
+rectangle "2.7\nViolation\nStorage" as Storage #D5E8D4
+
+database "D1\nVideo Files" as VideoStore
+database "D2\nViolation Database" as ViolationDB
+database "D3\nEvidence Storage" as EvidenceStore
+database "D4\nJob Queue" as Queue
+
+Officer --> Upload : Traffic Video\nMetadata
+Upload --> VideoStore : Save Video
+Upload --> Queue : Add Processing Job
+Upload --> Officer : Upload Confirmation
+
+Queue --> Frame : Video Path
+Frame --> VideoStore : Read Video
+Frame --> Frame : Extract Frames
+Frame --> YOLO : Video Frames
+
+YOLO --> YOLO : Detect Objects\n(Vehicles, Traffic Lights)
+YOLO --> OCR : Vehicle Bounding Box
+YOLO --> Classify : Detection Results
+
+OCR --> OCR : Extract Text\nfrom Plate
+OCR --> Classify : Plate Number
+
+Classify --> Classify : Apply Rules\nCheck Violations
+Classify --> Evidence : Violation Data
+
+Evidence --> Evidence : Annotate Frames\nCreate Clips
+Evidence --> EvidenceStore : Save Images/Videos
+Evidence --> Storage : Violation Details
+
+Storage --> ViolationDB : Insert Violation Record
+Storage --> Officer : Processing Complete
+
+@enduml
+
+/' ============================================
+   7. USE CASE DIAGRAM
+   ============================================ '/
+
+@startuml Use_Case_Diagram
+title Use Case Diagram - AI TrafficCam System
+
+left to right direction
+skinparam actorBackgroundColor #E8F4F8
+skinparam usecaseBackgroundColor #D5E8D4
+
+actor "User\n(Citizen)" as User
+actor "Traffic\nOfficer" as Officer
+actor "System\nAdministrator" as Admin
+
+rectangle "AI TrafficCam System" {
+    
+    package "Authentication" {
+        usecase "Register Account" as UC1
+        usecase "Login" as UC2
+        usecase "Verify Email" as UC3
+        usecase "Manage Profile" as UC4
+    }
+    
+    package "Vehicle Management" {
+        usecase "Register Vehicle" as UC5
+        usecase "Update Vehicle Info" as UC6
+        usecase "View Vehicles" as UC7
+    }
+    
+    package "Violation Management" {
+        usecase "View Violations" as UC8
+        usecase "View Evidence" as UC9
+        usecase "File Dispute" as UC10
+        usecase "Track Dispute Status" as UC11
+    }
+    
+    package "Payment Processing" {
+        usecase "Pay Fine" as UC12
+        usecase "View Payment History" as UC13
+        usecase "Download Receipt" as UC14
+    }
+    
+    package "Video Processing" {
+        usecase "Upload Traffic Video" as UC15
+        usecase "Monitor Processing Status" as UC16
+        usecase "View Detection Results" as UC17
+    }
+    
+    package "Review & Approval" {
+        usecase "Review Violations" as UC18
+        usecase "Approve Violation" as UC19
+        usecase "Reject Violation" as UC20
+        usecase "Review Disputes" as UC21
+    }
+    
+    package "System Administration" {
+        usecase "Manage Users" as UC22
+        usecase "Configure System" as UC23
+        usecase "View Analytics" as UC24
+        usecase "Manage Violation Rules" as UC25
+        usecase "View Audit Logs" as UC26
+    }
+}
+
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UC4
+User --> UC5
+User --> UC6
+User --> UC7
+User --> UC8
+User --> UC9
+User --> UC10
+User --> UC11
+User --> UC12
+User --> UC13
+User --> UC14
+
+Officer --> UC2
+Officer --> UC8
+Officer --> UC15
+Officer --> UC16
+Officer --> UC17
+Officer --> UC18
+Officer --> UC19
+Officer --> UC20
+Officer --> UC21
+
+Admin --> UC2
+Admin --> UC22
+Admin --> UC23
+Admin --> UC24
+Admin --> UC25
+Admin --> UC26
+Admin --> UC18
+Admin --> UC21
+
+UC19 .> UC8 : <<extends>>
+UC20 .> UC8 : <<extends>>
+UC10 ..> UC3 : <<requires>>
+UC12 ..> UC2 : <<requires>>
+
+@enduml
+
+/' ============================================
+   8a. SEQUENCE DIAGRAM - USER LOGIN
+   ============================================ '/
+
+@startuml Sequence_User_Login
+title Sequence Diagram - User Login Flow
+
+actor User
+participant "Web Browser" as Browser
+participant "Frontend\n(React)" as Frontend
+participant "Backend API\n(Node.js)" as Backend
+database "PostgreSQL\nDatabase" as DB
+
+User -> Browser : Enter credentials
+Browser -> Frontend : Submit login form
+
+Frontend -> Backend : POST /api/v1/auth/login\n{email, password}
+activate Backend
+
+Backend -> DB : SELECT * FROM users\nWHERE email = ?
+activate DB
+DB --> Backend : User record
+deactivate DB
+
+Backend -> Backend : Verify password\n(bcrypt.compare)
+
+alt Password Valid
+    Backend -> Backend : Generate JWT tokens\n(Access + Refresh)
+    
+    Backend -> DB : UPDATE users\nSET last_login = NOW()
+    activate DB
+    DB --> Backend : Success
+    deactivate DB
+    
+    Backend -> DB : INSERT INTO audit_logs\n(action='USER_LOGIN')
+    activate DB
+    DB --> Backend : Success
+    deactivate DB
+    
+    Backend --> Frontend : 200 OK\n{accessToken, refreshToken, user}
+    deactivate Backend
+    
+    Frontend -> Frontend : Store tokens in localStorage
+    Frontend -> Frontend : Update AuthContext
+    
+    Frontend --> Browser : Redirect to dashboard
+    Browser --> User : Show dashboard
+    
+else Password Invalid
+    Backend --> Frontend : 401 Unauthorized\n{error: 'Invalid credentials'}
+    deactivate Backend
+    Frontend --> Browser : Show error message
+    Browser --> User : Display error
+end
+
+@enduml
+
+/' ============================================
+   8b. SEQUENCE DIAGRAM - VIOLATION DETECTION
+   ============================================ '/
+
+@startuml Sequence_Violation_Detection
+title Sequence Diagram - Violation Detection Flow
+
+actor Officer as "Traffic Officer"
+participant "Frontend" as Frontend
+participant "Backend API" as Backend
+participant "Redis Queue" as Redis
+participant "Worker Process" as Worker
+participant "AI Service\n(FastAPI)" as AI
+participant "YOLOv8" as YOLO
+participant "EasyOCR" as OCR
+database Database as DB
+storage "Cloud Storage" as Cloud
+
+Officer -> Frontend : Upload video file
+
+Frontend -> Backend : POST /api/v1/videos/upload\n(multipart/form-data)
+activate Backend
+
+Backend -> Backend : Validate file\n(size, format)
+
+Backend -> Backend : Save to disk\n(/uploads/videos/)
+
+Backend -> DB : INSERT INTO traffic_videos\n(status='pending')
+activate DB
+DB --> Backend : Video ID
+deactivate DB
+
+Backend -> Redis : Add job to queue\n{videoId, filePath}
+activate Redis
+Redis --> Backend : Job ID
+deactivate Redis
+
+Backend --> Frontend : 200 OK\n{videoId, status='queued'}
+deactivate Backend
+
+Frontend --> Officer : Upload successful\nProcessing queued
+
+... Asynchronous Processing ...
+
+Worker -> Redis : Dequeue job
+activate Worker
+Redis --> Worker : {videoId, filePath}
+
+Worker -> DB : UPDATE traffic_videos\nSET status='processing'
+activate DB
+DB --> Worker : Success
+deactivate DB
+
+Worker -> AI : POST /api/v1/process-video\n{videoPath, metadata}
+activate AI
+
+AI -> AI : Load video\nExtract frames
+
+AI -> YOLO : Detect objects
+activate YOLO
+YOLO --> AI : Bounding boxes,\nclass labels
+deactivate YOLO
+
+AI -> OCR : Extract plate text\nfrom vehicle regions
+activate OCR
+OCR --> AI : License plate numbers
+deactivate OCR
+
+AI -> AI : Apply violation rules\nClassify violations
+
+AI -> AI : Generate evidence\n(annotated images, clips)
+
+AI -> Cloud : Upload evidence files
+activate Cloud
+Cloud --> AI : Cloud URLs
+deactivate Cloud
+
+AI --> Worker : Violation data\n+ evidence URLs
+deactivate AI
+
+Worker -> DB : INSERT INTO violations\n(multiple records)
+activate DB
+DB --> Worker : Violation IDs
+deactivate DB
+
+Worker -> DB : INSERT INTO evidence\n(image/video links)
+activate DB
+DB --> Worker : Success
+deactivate DB
+
+Worker -> DB : UPDATE traffic_videos\nSET status='completed'
+activate DB
+DB --> Worker : Success
+deactivate DB
+
+deactivate Worker
+
+... Officer checks status ...
+
+Officer -> Frontend : Refresh page
+
+Frontend -> Backend : GET /api/v1/videos/{videoId}
+activate Backend
+Backend -> DB : SELECT * FROM traffic_videos
+activate DB
+DB --> Backend : Video + violations
+deactivate DB
+Backend --> Frontend : Video details
+deactivate Backend
+
+Frontend --> Officer : Show processing results\n(X violations detected)
+
+@enduml
+
+/' ============================================
+   8c. SEQUENCE DIAGRAM - FINE PAYMENT
+   ============================================ '/
+
+@startuml Sequence_Fine_Payment
+title Sequence Diagram - Fine Payment Flow
+
+actor User as "Citizen"
+participant "Frontend" as Frontend
+participant "Backend API" as Backend
+participant "Payment Gateway\n(Razorpay)" as Gateway
+database Database as DB
+participant "Email Service" as Email
+
+User -> Frontend : Click "Pay Fine"
+
+Frontend -> Backend : GET /api/v1/violations/{id}
+activate Backend
+Backend -> DB : SELECT violation details
+activate DB
+DB --> Backend : Violation + fine amount
+deactivate DB
+Backend --> Frontend : Violation data
+deactivate Backend
+
+Frontend --> User : Show payment page
+
+User -> Frontend : Select payment method\n(UPI/Card/NetBanking)
+
+Frontend -> Backend : POST /api/v1/payments/initiate\n{violationId, amount, method}
+activate Backend
+
+Backend -> DB : INSERT INTO payments\n(status='initiated')
+activate DB
+DB --> Backend : Payment ID
+deactivate DB
+
+Backend -> Gateway : Create order\n{amount, currency}
+activate Gateway
+Gateway --> Backend : Order ID
+deactivate Gateway
+
+Backend --> Frontend : Payment session\n{orderId, amount}
+deactivate Backend
+
+Frontend -> Gateway : Open payment modal
+activate Gateway
+
+User -> Gateway : Enter payment details
+
+Gateway -> Gateway : Process payment
+
+alt Payment Successful
+    Gateway --> Frontend : Payment success callback\n{transactionId}
+    deactivate Gateway
+    
+    Frontend -> Backend : POST /api/v1/payments/verify\n{orderId, transactionId}
+    activate Backend
+    
+    Backend -> Gateway : Verify signature
+    activate Gateway
+    Gateway --> Backend : Verification success
+    deactivate Gateway
+    
+    Backend -> DB : UPDATE payments\nSET status='completed'
+    activate DB
+    DB --> Backend : Success
+    deactivate DB
+    
+    Backend -> DB : UPDATE violations\nSET status='paid'
+    activate DB
+    DB --> Backend : Success
+    deactivate DB
+    
+    Backend -> Email : Send receipt email
+    activate Email
+    Email --> Backend : Sent
+    deactivate Email
+    
+    Backend --> Frontend : Payment confirmed
+    deactivate Backend
+    
+    Frontend --> User : Show success message\nDownload receipt
+    
+else Payment Failed
+    Gateway --> Frontend : Payment failed callback
+    deactivate Gateway
+    
+    Frontend -> Backend : POST /api/v1/payments/failed\n{orderId}
+    activate Backend
+    
+    Backend -> DB : UPDATE payments\nSET status='failed'
+    activate DB
+    DB --> Backend : Success
+    deactivate DB
+    
+    Backend --> Frontend : Payment failed
+    deactivate Backend
+    
+    Frontend --> User : Show error message\nRetry option
+end
+
+@enduml
+
+/' ============================================
+   9. ACTIVITY DIAGRAM
+   ============================================ '/
+
+@startuml Activity_Diagram
+title Activity Diagram - Violation Detection Workflow
+
+|Traffic Officer|
+start
+:Upload traffic video;
+:Provide location & metadata;
+
+|Backend System|
+:Validate video file;
+
+if (Valid video?) then (yes)
+    :Save video to storage;
+    :Create video record;
+    :Add to processing queue;
+    |Traffic Officer|
+    :Receive upload confirmation;
+    
+    |AI Processing Worker|
+    :Dequeue processing job;
+    :Update status to 'processing';
+    :Load video file;
+    
+    partition "Frame Processing" {
+        :Extract frames\n(1 frame per second);
+        
+        fork
+            :Apply YOLOv8\nobject detection;
+        fork again
+            :Detect traffic lights;
+        fork again
+            :Detect vehicles;
+        end fork
+        
+        :Track objects\nacross frames;
+    }
+    
+    partition "License Plate Recognition" {
+        :Extract vehicle regions;
+        :Apply EasyOCR;
+        :Extract plate text;
+        if (Plate recognized?) then (yes)
+            :Store plate number;
+        else (no)
+            :Mark for manual entry;
+        endif
+    }
+    
+    partition "Violation Detection" {
+        :Apply violation rules;
+        
+        fork
+            :Check red light violations;
+        fork again
+            :Check speed violations;
+        fork again
+            :Check helmet violations;
+        fork again
+            :Check parking violations;
+        end fork
+        
+        if (Violations found?) then (yes)
+            :Generate annotated images;
+            :Extract video clips;
+            :Upload evidence to cloud;
+            :Create violation records;
+            :Link evidence files;
+        else (no)
+            :Log no violations;
+        endif
+    }
+    
+    :Update video status\nto 'completed';
+    
+    |Traffic Officer|
+    :View detection results;
+    
+    partition "Manual Review" {
+        :Review AI detections;
+        
+        if (Approve violation?) then (yes)
+            :Update status to 'approved';
+            :Generate challan;
+            :Send notification to citizen;
+        else (no)
+            :Update status to 'rejected';
+            :Add review notes;
+        endif
+    }
+    
+else (no)
+    :Return validation error;
+    |Traffic Officer|
+    :Receive error message;
+endif
+
+stop
+
+@enduml
+
+/' ============================================
+   10. CLASS DIAGRAM
+   ============================================ '/
+
+@startuml Class_Diagram
+title Class Diagram - AI TrafficCam System
+
+skinparam classBackgroundColor #F0F8FF
+skinparam classBorderColor #2C3E50
+
+class User {
+    - userId : UUID
+    - email : String
+    - passwordHash : String
+    - firstName : String
+    - lastName : String
+    - phone : String
+    - role : Role
+    - licenseNumber : String
+    - isActive : Boolean
+    - isEmailVerified : Boolean
+    - createdAt : DateTime
+    __
+    + register() : Boolean
+    + login(email, password) : Token
+    + verifyEmail(otp) : Boolean
+    + updateProfile(data) : Boolean
+    + changePassword(old, new) : Boolean
+    + getVehicles() : List<Vehicle>
+    + getViolations() : List<Violation>
+}
+
+enum Role {
+    CITIZEN
+    POLICE
+    ADMIN
+}
+
+class Vehicle {
+    - vehicleId : UUID
+    - userId : UUID
+    - registrationNumber : String
+    - vehicleType : VehicleType
+    - make : String
+    - model : String
+    - year : Integer
+    - color : String
+    - isActive : Boolean
+    __
+    + register() : Boolean
+    + update(data) : Boolean
+    + deactivate() : Boolean
+    + getViolations() : List<Violation>
+}
+
+enum VehicleType {
+    CAR
+    MOTORCYCLE
+    TRUCK
+    BUS
+}
+
+class TrafficVideo {
+    - videoId : UUID
+    - uploadedBy : UUID
+    - fileName : String
+    - filePath : String
+    - fileSize : Long
+    - location : String
+    - latitude : Decimal
+    - longitude : Decimal
+    - processingStatus : ProcessingStatus
+    - violationsDetected : Integer
+    - createdAt : DateTime
+    __
+    + upload(file) : Boolean
+    + process() : Boolean
+    + getViolations() : List<Violation>
+    + updateStatus(status) : Boolean
+}
+
+enum ProcessingStatus {
+    PENDING
+    QUEUED
+    PROCESSING
+    COMPLETED
+    FAILED
+}
+
+class Violation {
+    - violationId : UUID
+    - videoId : UUID
+    - vehicleId : UUID
+    - detectedPlateNumber : String
+    - violationType : ViolationType
+    - violationCode : String
+    - fineAmount : Decimal
+    - location : String
+    - violationTime : DateTime
+    - confidenceScore : Decimal
+    - status : ViolationStatus
+    - reviewedBy : UUID
+    - reviewNotes : String
+    __
+    + create() : Boolean
+    + review(approve, notes) : Boolean
+    + addEvidence(evidence) : Boolean
+    + getEvidence() : List<Evidence>
+    + generateChallan() : Boolean
+    + updateStatus(status) : Boolean
+}
+
+enum ViolationType {
+    RED_LIGHT
+    SPEED_VIOLATION
+    NO_HELMET
+    NO_SEATBELT
+    WRONG_WAY
+    ILLEGAL_PARKING
+    LANE_VIOLATION
+}
+
+enum ViolationStatus {
+    PENDING_REVIEW
+    APPROVED
+    REJECTED
+    DISPUTED
+    PAID
+}
+
+class Evidence {
+    - evidenceId : UUID
+    - violationId : UUID
+    - evidenceType : EvidenceType
+    - filePath : String
+    - cloudinaryUrl : String
+    - frameNumber : Integer
+    - createdAt : DateTime
+    __
+    + upload() : Boolean
+    + getUrl() : String
+    + delete() : Boolean
+}
+
+enum EvidenceType {
+    IMAGE
+    VIDEO
+}
+
+class Payment {
+    - paymentId : UUID
+    - violationId : UUID
+    - paidBy : UUID
+    - amount : Decimal
+    - paymentMethod : PaymentMethod
+    - transactionId : String
+    - status : PaymentStatus
+    - paidAt : DateTime
+    - receiptNumber : String
+    __
+    + initiate() : String
+    + verify(transactionId) : Boolean
+    + generateReceipt() : String
+    + refund() : Boolean
+}
+
+enum PaymentMethod {
+    UPI
+    CARD
+    NET_BANKING
+    WALLET
+}
+
+enum PaymentStatus {
+    INITIATED
+    PROCESSING
+    COMPLETED
+    FAILED
+    REFUNDED
+}
+
+class Dispute {
+    - disputeId : UUID
+    - violationId : UUID
+    - filedBy : UUID
+    - reason : String
+    - description : String
+    - status : DisputeStatus
+    - resolution : String
+    - resolvedBy : UUID
+    - resolvedAt : DateTime
+    __
+    + file() : Boolean
+    + addDocument(file) : Boolean
+    + review(approve, notes) : Boolean
+    + getDocuments() : List<Document>
+}
+
+enum DisputeStatus {
+    PENDING
+    UNDER_REVIEW
+    APPROVED
+    REJECTED
+}
+
+class AIModel {
+    - modelType : String
+    - version : String
+    - confidence : Decimal
+    __
+    + detectObjects(frame) : List<Detection>
+    + recognizePlate(image) : String
+    + classifyViolation(data) : ViolationType
+    + annotateFrame(frame, detections) : Image
+}
+
+class ViolationRule {
+    - ruleId : UUID
+    - violationType : String
+    - baseFineAmount : Decimal
+    - maxFineAmount : Decimal
+    - pointsDeduction : Integer
+    - isActive : Boolean
+    __
+    + create() : Boolean
+    + update(data) : Boolean
+    + deactivate() : Boolean
+    + calculateFine(params) : Decimal
+}
+
+User "1" -- "*" Vehicle : owns
+User "1" -- "*" TrafficVideo : uploads
+User "1" -- "*" Payment : makes
+User "1" -- "*" Dispute : files
+
+Vehicle "1" -- "*" Violation : receives
+
+TrafficVideo "1" -- "*" Violation : contains
+
+Violation "1" -- "*" Evidence : has
+Violation "1" -- "0..1" Payment : has
+Violation "1" -- "*" Dispute : has
+
+ViolationRule "1" -- "*" Violation : defines
+
+Violation -- AIModel : analyzed by
+
+User -- Role
+Vehicle -- VehicleType
+TrafficVideo -- ProcessingStatus
+Violation -- ViolationType
+Violation -- ViolationStatus
+Evidence -- EvidenceType
+Payment -- PaymentMethod
+Payment -- PaymentStatus
+Dispute -- DisputeStatus
+
+@enduml
+
+/' ============================================
+   11. STATE DIAGRAM
+   ============================================ '/
+
+@startuml State_Diagram
+title State Diagram - Violation Lifecycle
+
+[*] --> Detected : AI detects violation
+
+Detected --> PendingReview : Evidence generated
+
+PendingReview --> UnderReview : Officer starts review
+
+UnderReview --> Approved : Officer approves
+UnderReview --> Rejected : Officer rejects\n(false positive)
+
+Approved --> ChallanIssued : Challan generated\nNotification sent
+
+ChallanIssued --> PaymentInitiated : Citizen starts payment
+ChallanIssued --> Disputed : Citizen files dispute
+
+PaymentInitiated --> PaymentProcessing : Gateway processing
+PaymentInitiated --> PaymentFailed : Payment error
+
+PaymentProcessing --> Paid : Payment successful
+PaymentProcessing --> PaymentFailed : Transaction failed
+
+PaymentFailed --> PaymentInitiated : Retry payment
+
+Disputed --> DisputeUnderReview : Officer reviews dispute
+
+DisputeUnderReview --> DisputeApproved : Dispute valid
+DisputeUnderReview --> DisputeRejected : Dispute invalid
+
+DisputeApproved --> Closed : Challan cancelled\nRefund processed
+DisputeRejected --> ChallanIssued : Challan reinstated
+
+Paid --> Closed : Violation resolved
+
+Rejected --> Closed : Record archived
+
+Closed --> [*]
+
+note right of Detected
+    Initial state when
+    AI detection occurs
+end note
+
+note right of PendingReview
+    Awaiting police
+    officer review
+end note
+
+note right of ChallanIssued
+    Fine issued to citizen
+    Payment due
+end note
+
+note right of Paid
+    Fine paid successfully
+    Receipt generated
+end note
+
+note right of Disputed
+    Citizen contests violation
+    Review required
+end note
+
+note right of Closed
+    Final state
+    Violation lifecycle complete
+end note
+
+@enduml
+
+/' ============================================
+   12. FLOWCHART
+   ============================================ '/
+
+@startuml Flowchart
+title Flowchart - Traffic Violation Processing System
+
+start
+
+:Police officer uploads\ntraffic video;
+
+:System validates video\nfile format and size;
+
+if (Valid video?) then (yes)
+    :Save video to storage;
+    :Create video record\nin database;
+    :Add video to\nprocessing queue;
+    
+    :Worker picks up job\nfrom queue;
+    
+    :Extract video frames\n(1 per second);
+    
+    :Load YOLOv8\nAI model;
+    
+    :Process each frame;
+    
+    repeat
+        :Detect objects\n(vehicles, traffic lights);
+        
+        if (Vehicle detected?) then (yes)
+            :Extract vehicle region;
+            
+            :Apply EasyOCR for\nplate recognition;
+            
+            if (Plate readable?) then (yes)
+                :Extract plate number;
+            else (no)
+                :Mark for manual entry;
+            endif
+            
+            :Check violation\nrules;
+            
+            if (Violation detected?) then (yes)
+                :Determine violation type\n(red light, speed, etc);
+                
+                :Calculate confidence\nscore;
+                
+                if (Confidence > 85%) then (yes)
+                    :Generate annotated\nimage;
+                    
+                    :Extract 5-second\nvideo clip;
+                    
+                    :Upload evidence\nto cloud storage;
+                    
+                    :Create violation record\nin database;
+                    
+                    :Store evidence links;
+                else (no)
+                    :Log low confidence\ndetection;
+                endif
+            endif
+        endif
+        
+        :Move to next frame;
+    repeat while (More frames?) is (yes)
+    ->no;
+    
+    :Update video status\nto 'completed';
+    
+    :Send notification\nto officer;
+    
+    :Officer reviews\nAI detections;
+    
+    if (Approve violation?) then (yes)
+        :Update status\nto 'approved';
+        
+        :Generate challan;
+        
+        :Calculate fine\namount;
+        
+        :Lookup vehicle owner\nin database;
+        
+        if (Owner found?) then (yes)
+            :Send notification\nto citizen;
+            
+            :Set payment\ndue date;
+        else (no)
+            :Mark as unregistered\nvehicle;
+        endif
+        
+    else (no)
+        :Update status\nto 'rejected';
+        
+        :Add review notes;
+    endif
+    
+else (no)
+    :Return error message\nto officer;
+endif
+
+stop
+
+@enduml
+
+/' ============================================
+   END OF PLANTUML DIAGRAMS
+   ============================================ '/

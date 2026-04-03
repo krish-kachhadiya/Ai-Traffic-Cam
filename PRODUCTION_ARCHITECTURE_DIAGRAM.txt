@@ -1,0 +1,258 @@
+# Production Hardening Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│                           PRODUCTION DEPLOYMENT                             │
+│                         AI TrafficCam System v1.0                          │
+└────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            CLIENT / LOAD BALANCER                            │
+│  - Request ID forwarding                                                     │
+│  - Health check polling (/api/v1/health)                                    │
+│  - Readiness check (/api/v1/ready)                                          │
+└────────────────────────┬────────────────────────────────────────────────────┘
+                         │
+                         ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            BACKEND SERVICE (PORT 5001)                       │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  🛡️  SECURITY LAYER                                                   ║  │
+│  ╠═══════════════════════════════════════════════════════════════════════╣  │
+│  ║  ✅ Helmet Security Headers                                           ║  │
+│  ║  ✅ CORS Validation (no wildcard, origin check)                       ║  │
+│  ║  ✅ API Key Auth (min 32 chars, enforced in prod)                     ║  │
+│  ║  ✅ Rate Limiters:                                                     ║  │
+│  ║     • Payments: 10 req/15min                                          ║  │
+│  ║     • Evidence Upload: 1000 req/hour                                  ║  │
+│  ║     • Auth: 10 req/15min                                              ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+│                                                                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  📊 OBSERVABILITY LAYER                                               ║  │
+│  ╠═══════════════════════════════════════════════════════════════════════╣  │
+│  ║  ✅ Request ID Middleware (UUID v4)                                   ║  │
+│  ║  ✅ Correlation ID Support                                            ║  │
+│  ║  ✅ Structured Logging (Winston)                                      ║  │
+│  ║  ✅ Request Context (req.requestId, req.logger)                       ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+│                                                                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  🔧 HEALTH & READINESS                                                ║  │
+│  ╠═══════════════════════════════════════════════════════════════════════╣  │
+│  ║  GET /api/v1/health → DB ping + uptime                                ║  │
+│  ║  GET /api/v1/ready → DB ready check (K8s probe)                       ║  │
+│  ║  Status: 200 OK / 503 Service Unavailable                             ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+│                                                                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  ⚙️  LIFECYCLE MANAGEMENT                                             ║  │
+│  ╠═══════════════════════════════════════════════════════════════════════╣  │
+│  ║  ✅ Environment Validation at Startup                                 ║  │
+│  ║  ✅ Graceful Shutdown (SIGTERM/SIGINT)                                ║  │
+│  ║     • 30s grace period                                                ║  │
+│  ║     • Close HTTP server                                               ║  │
+│  ║     • Close DB connections                                            ║  │
+│  ║  ✅ Production Guards (no Sequelize sync)                             ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+└────────────────────────┬────────────────────────────────────────────────────┘
+                         │
+                         │ PostgreSQL
+                         ▼
+                ┌────────────────────┐
+                │   DATABASE         │
+                │  - SSL Required    │
+                │  - Pool: 20/5      │
+                │  - Health Checks   │
+                └────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          AI SERVICE (PORT 8000)                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  🔌 EVIDENCE UPLOADER (Stateless)                                     ║  │
+│  ╠═══════════════════════════════════════════════════════════════════════╣  │
+│  ║  ✅ Circuit Breaker Pattern                                           ║  │
+│  ║     • CLOSED → OPEN (5 failures)                                      ║  │
+│  ║     • OPEN → HALF_OPEN (60s timeout)                                  ║  │
+│  ║     • HALF_OPEN → CLOSED (2 successes)                                ║  │
+│  ║                                                                        ║  │
+│  ║  ✅ Timeout Handling (30s per upload)                                 ║  │
+│  ║  ✅ Correlation IDs (X-Correlation-ID header)                         ║  │
+│  ║  ✅ Error-Level Logging (upload failures)                             ║  │
+│  ║  ✅ Exponential Backoff (2s, 4s, 8s)                                  ║  │
+│  ║  ✅ Temp Storage → Upload → Delete Local                              ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+│                                                                              │
+│                         Evidence Upload Flow                                 │
+│  ┌──────────────────────────────────────────────────────────────────────┐  │
+│  │ 1. Generate evidence (frame/clip) → /tmp/                            │  │
+│  │ 2. Check circuit breaker status                                      │  │
+│  │ 3. POST /api/v1/evidence/upload (with X-API-Key + X-Correlation-ID)  │  │
+│  │ 4. Backend saves to uploads/evidence/{uuid}/                         │  │
+│  │ 5. Delete local temp file                                            │  │
+│  │ 6. Return backend URL                                                │  │
+│  │ 7. Update circuit breaker (success/failure)                          │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        ENVIRONMENT VALIDATION (Startup)                      │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  REQUIRED Variables (Backend)                                         ║  │
+│  ║  ├─ DATABASE_URL                                                      ║  │
+│  ║  ├─ JWT_ACCESS_SECRET (min 32 chars)                                 ║  │
+│  ║  ├─ JWT_REFRESH_SECRET (min 32 chars)                                ║  │
+│  ║  ├─ AI_SERVICE_API_KEY (min 32 chars)                                ║  │
+│  ║  └─ NODE_ENV                                                          ║  │
+│  ║                                                                        ║  │
+│  ║  CONDITIONAL Variables                                                ║  │
+│  ║  ├─ CLOUDINARY_* (if ENABLE_CLOUDINARY=true)                         ║  │
+│  ║  └─ SMTP_* (if ENABLE_EMAIL=true)                                    ║  │
+│  ║                                                                        ║  │
+│  ║  Production Checks                                                    ║  │
+│  ║  ├─ No default JWT secrets                                           ║  │
+│  ║  ├─ No default API keys                                              ║  │
+│  ║  ├─ DB_SSL=true recommended                                          ║  │
+│  ║  └─ Exit on validation failure                                       ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           REQUEST FLOW WITH TRACING                          │
+│                                                                              │
+│  Client Request                                                              │
+│       │                                                                       │
+│       ├─→ [Request ID Middleware] Generate UUID or use X-Request-ID          │
+│       │                                                                       │
+│       ├─→ [CORS Check] Validate origin                                       │
+│       │                                                                       │
+│       ├─→ [Rate Limiter] Check request count                                 │
+│       │                                                                       │
+│       ├─→ [Auth] Validate JWT or API Key                                     │
+│       │                                                                       │
+│       ├─→ [Route Handler] Process request                                    │
+│       │        │                                                              │
+│       │        └─→ [Logger] Log with req.requestId                           │
+│       │                                                                       │
+│       └─→ [Response] Include X-Request-ID header                             │
+│                                                                              │
+│  AI Service → Backend (Evidence Upload)                                      │
+│       │                                                                       │
+│       ├─→ [Circuit Breaker] Check state (CLOSED/OPEN/HALF_OPEN)              │
+│       │                                                                       │
+│       ├─→ [HTTP Request] POST with X-API-Key + X-Correlation-ID              │
+│       │                                                                       │
+│       ├─→ [Backend Auth] Validate API key                                    │
+│       │                                                                       │
+│       ├─→ [Rate Limiter] Check evidence upload limit                         │
+│       │                                                                       │
+│       ├─→ [Upload Handler] Save to uploads/evidence/                         │
+│       │                                                                       │
+│       └─→ [Response] Return URL + update circuit breaker                     │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         RESILIENCE PATTERNS                                  │
+│                                                                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  Circuit Breaker States                                               ║  │
+│  ║                                                                        ║  │
+│  ║          ┌─────────┐                                                  ║  │
+│  ║          │ CLOSED  │ ◄─────────────────────┐                          ║  │
+│  ║          └────┬────┘                       │                          ║  │
+│  ║               │                            │                          ║  │
+│  ║               │ 5 failures                 │ 2 successes              ║  │
+│  ║               ▼                            │                          ║  │
+│  ║          ┌─────────┐                  ┌────┴──────┐                  ║  │
+│  ║          │  OPEN   │ ───60s timeout──►│ HALF_OPEN │                  ║  │
+│  ║          └─────────┘                  └───────────┘                  ║  │
+│  ║               │                            │                          ║  │
+│  ║               │ Fail fast                  │ 1 failure                ║  │
+│  ║               └────────────────────────────┘                          ║  │
+│  ║                                                                        ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+│                                                                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  Retry Strategy (Evidence Upload)                                     ║  │
+│  ║                                                                        ║  │
+│  ║  Attempt 1 ──fail──► Wait 2s ──► Attempt 2 ──fail──► Wait 4s ──►     ║  │
+│  ║                                                                        ║  │
+│  ║  Attempt 3 ──fail──► Return failure                                   ║  │
+│  ║                                                                        ║  │
+│  ║  Exception: 4xx errors → fail immediately (no retry)                  ║  │
+│  ║  Exception: Circuit breaker OPEN → fail immediately                   ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+│                                                                              │
+│  ╔═══════════════════════════════════════════════════════════════════════╗  │
+│  ║  Graceful Shutdown (Backend)                                          ║  │
+│  ║                                                                        ║  │
+│  ║  SIGTERM received                                                     ║  │
+│  ║       │                                                                ║  │
+│  ║       ├─→ Stop accepting new connections                              ║  │
+│  ║       │                                                                ║  │
+│  ║       ├─→ Wait for existing requests (max 30s)                        ║  │
+│  ║       │                                                                ║  │
+│  ║       ├─→ Close HTTP server                                           ║  │
+│  ║       │                                                                ║  │
+│  ║       ├─→ Close database connections                                  ║  │
+│  ║       │                                                                ║  │
+│  ║       └─→ Exit with code 0                                            ║  │
+│  ║                                                                        ║  │
+│  ║  Timeout: Force exit after 30s                                        ║  │
+│  ╚═══════════════════════════════════════════════════════════════════════╝  │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         MONITORING & ALERTING                                │
+│                                                                              │
+│  📊 Key Metrics to Track                                                     │
+│  ├─ Request rate (requests/sec)                                              │
+│  ├─ Rate limit hits (by endpoint)                                            │
+│  ├─ Circuit breaker state (time in OPEN)                                     │
+│  ├─ Evidence upload success rate (%)                                         │
+│  ├─ Invalid API key attempts (count)                                         │
+│  ├─ Health check failures (count)                                            │
+│  └─ Response times (p50, p95, p99)                                           │
+│                                                                              │
+│  🚨 Alert Conditions                                                         │
+│  ├─ ERROR level logs                                                         │
+│  ├─ Circuit breaker OPEN > 5 minutes                                         │
+│  ├─ Upload success rate < 95%                                                │
+│  ├─ Health check failure > 3 consecutive                                     │
+│  ├─ Rate limit hits > 100/hour                                               │
+│  └─ Invalid API key attempts > 10/hour                                       │
+│                                                                              │
+│  📝 Log Patterns to Monitor                                                  │
+│  ├─ "ERROR" - All error-level logs                                           │
+│  ├─ "Circuit Breaker.*OPEN" - Backend unreachable                            │
+│  ├─ "Rate limit exceeded" - Potential abuse                                  │
+│  ├─ "Invalid API key" - Security incidents                                   │
+│  ├─ "CORS blocked origin" - Unauthorized access                              │
+│  └─ "Graceful shutdown" - Deployment events                                  │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                          PRODUCTION READY ✅
+═══════════════════════════════════════════════════════════════════════════════
+
+Next Steps:
+1. Generate secure API keys (openssl rand -hex 32)
+2. Update environment variables
+3. Test environment validation
+4. Test health/readiness checks
+5. Deploy to production
+
+Documentation:
+- Full details: PRODUCTION_HARDENING_SUMMARY.md (707 lines)
+- Deployment: PRODUCTION_DEPLOYMENT_CHECKLIST.md (442 lines)
+- Quick ref: PRODUCTION_HARDENING_QUICK_REFERENCE.md (206 lines)
+
+═══════════════════════════════════════════════════════════════════════════════
+```
